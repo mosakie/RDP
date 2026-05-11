@@ -1,0 +1,53 @@
+name: Windows-12hr-Tailscale-RDP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 720
+
+    steps:
+      - name: Enable RDP and create user
+        shell: pwsh
+        run: |
+          $username = "runneradmin"
+          $password = "Password123!"
+          if (-not (Get-LocalUser -Name $username -ErrorAction SilentlyContinue)) {
+            net user $username $password /add
+          }
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member $username -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+      - name: Install Tailscale
+        shell: pwsh
+        run: |
+          choco install tailscale -y --no-progress
+          # Wait for installation to complete
+          Start-Sleep -Seconds 5
+
+      - name: Connect to Tailscale
+        shell: pwsh
+        env:
+          TS_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+        run: |
+          tailscale up --authkey $env:TS_AUTHKEY --hostname "github-runner"
+
+      - name: Display connection info
+        shell: pwsh
+        run: |
+          $ip = tailscale ip -4
+          Write-Host "========================================"
+          Write-Host "RDP ready via Tailscale IP: $ip"
+          Write-Host "Username: runneradmin"
+          Write-Host "Password: Password123!"
+          Write-Host "========================================"
+          Write-Host "Job will stay alive for 12 hours."
+
+      - name: Keep alive
+        shell: pwsh
+        run: |
+          $timeout = 720 * 60  # 12 hours in seconds
+          Start-Sleep -Seconds $timeout
